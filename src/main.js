@@ -161,6 +161,28 @@ function boxScreenRect(annotation) {
   };
 }
 
+function polygonScreenPoints(annotation) {
+  const img = state.currentImg;
+  if (!img || !annotation.polygon || annotation.polygon.length < 3) return null;
+  const scale = baseScale() * state.zoom;
+  const rect = els.canvas.getBoundingClientRect();
+  const ox = (rect.width - img.naturalWidth * scale) / 2 + state.offsetX;
+  const oy = (rect.height - img.naturalHeight * scale) / 2 + state.offsetY;
+  return annotation.polygon.map(([x, y]) => [ox + x * img.naturalWidth * scale, oy + y * img.naturalHeight * scale]);
+}
+
+function pointInPolygon(px, py, points) {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+    const [xi, yi] = points[i];
+    const [xj, yj] = points[j];
+    if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
 /* ---------------- canvas drawing ---------------- */
 
 function roundRect(ctx, x, y, width, height, radius) {
@@ -234,11 +256,29 @@ function draw() {
     const color = classColor(annotation.classId);
     const selected = index === state.selectedBox;
 
-    ctx.fillStyle = softColor(color, selected ? 0.22 : 0.12);
-    ctx.fillRect(box.x1, box.y1, bw, bh);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = selected ? 3 : 2;
-    ctx.strokeRect(box.x1, box.y1, bw, bh);
+    const polygon = polygonScreenPoints(annotation);
+    if (polygon) {
+      ctx.beginPath();
+      ctx.moveTo(polygon[0][0], polygon[0][1]);
+      for (let i = 1; i < polygon.length; i += 1) ctx.lineTo(polygon[i][0], polygon[i][1]);
+      ctx.closePath();
+      ctx.fillStyle = softColor(color, selected ? 0.3 : 0.16);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = selected ? 3 : 2;
+      ctx.stroke();
+      if (selected) {
+        const size = 5;
+        ctx.fillStyle = "#ffffff";
+        for (const [px, py] of polygon) ctx.fillRect(px - size / 2, py - size / 2, size, size);
+      }
+    } else {
+      ctx.fillStyle = softColor(color, selected ? 0.22 : 0.12);
+      ctx.fillRect(box.x1, box.y1, bw, bh);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = selected ? 3 : 2;
+      ctx.strokeRect(box.x1, box.y1, bw, bh);
+    }
 
     if (selected) {
       const size = 6;
@@ -319,6 +359,8 @@ function hitTest(mx, my) {
   for (let i = state.currentAnnotations.length - 1; i >= 0; i -= 1) {
     const annotation = state.currentAnnotations[i];
     if (state.hiddenClasses.has(annotation.classId)) continue;
+    const points = polygonScreenPoints(annotation);
+    if (points && pointInPolygon(mx, my, points)) return i;
     const box = boxScreenRect(annotation);
     if (box && mx >= box.x1 && mx <= box.x2 && my >= box.y1 && my <= box.y2) return i;
   }
@@ -439,8 +481,11 @@ function renderAnnotationList() {
     const color = classColor(annotation.classId);
     const confidence = annotation.confidence != null
       ? `<span class="confidence">${(annotation.confidence * 100).toFixed(1)}%</span>` : '';
+    const points = polygonScreenPoints(annotation);
     const nb = normalizedBox(annotation, state.currentImg || { naturalWidth: 1, naturalHeight: 1 });
-    const coords = `x ${nb.cx.toFixed(3)} &nbsp; y ${nb.cy.toFixed(3)} &nbsp; w ${nb.w.toFixed(3)} &nbsp; h ${nb.h.toFixed(3)}`;
+    const coords = points
+      ? `${t('segmentPoints', { count: points.length })} &nbsp; bbox ${nb.cx.toFixed(3)} ${nb.cy.toFixed(3)} ${nb.w.toFixed(3)} ${nb.h.toFixed(3)}`
+      : `x ${nb.cx.toFixed(3)} &nbsp; y ${nb.cy.toFixed(3)} &nbsp; w ${nb.w.toFixed(3)} &nbsp; h ${nb.h.toFixed(3)}`;
     const sub = `${t('classN', { id: annotation.classId })}${annotation.objectId ? `　·　ID ${escapeHtml(String(annotation.objectId))}` : ''}`;
     return `<div class="annotation-item ${index === state.selectedBox ? 'selected' : ''}" data-index="${index}">
       <span class="annotation-no" style="background:${color}">${index + 1}</span>

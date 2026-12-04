@@ -17,6 +17,8 @@ pub struct Annotation {
     pub cy: f64,
     pub w: f64,
     pub h: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub polygon: Option<Vec<Vec<f64>>>,
     pub confidence: Option<f64>,
     pub label: Option<String>,
     pub object_id: Option<String>,
@@ -223,18 +225,21 @@ fn resolve_label(
 
 fn parse_annotation_line(parts: &[&str]) -> Option<Annotation> {
     let class_id = parts.first()?.parse::<usize>().ok()?;
-    let annotation = if parts.len() >= 7 {
+    let is_segment = parts.len() >= 7;
+    let annotation = if is_segment {
         let mut min_x = f64::MAX;
         let mut max_x = f64::MIN;
         let mut min_y = f64::MAX;
         let mut max_y = f64::MIN;
         let mut count = 0usize;
+        let mut polygon = Vec::new();
         for pair in parts[1..].chunks(2) {
             if pair.len() < 2 {
                 break;
             }
             let x = pair[0].parse::<f64>().ok()?;
             let y = pair[1].parse::<f64>().ok()?;
+            polygon.push(vec![x, y]);
             min_x = min_x.min(x);
             max_x = max_x.max(x);
             min_y = min_y.min(y);
@@ -250,6 +255,7 @@ fn parse_annotation_line(parts: &[&str]) -> Option<Annotation> {
             cy: (min_y + max_y) / 2.0,
             w: max_x - min_x,
             h: max_y - min_y,
+            polygon: Some(polygon),
             confidence: None,
             label: None,
             object_id: None,
@@ -264,6 +270,7 @@ fn parse_annotation_line(parts: &[&str]) -> Option<Annotation> {
             cy: parts[2].parse::<f64>().ok()?,
             w: parts[3].parse::<f64>().ok()?,
             h: parts[4].parse::<f64>().ok()?,
+            polygon: None,
             confidence: parts.get(5).and_then(|v| v.parse::<f64>().ok()),
             label: None,
             object_id: None,
